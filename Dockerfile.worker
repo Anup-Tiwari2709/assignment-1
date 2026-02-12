@@ -1,0 +1,43 @@
+# Multi-stage build for Background Worker
+
+FROM python:3.11-slim as builder
+
+WORKDIR /app
+
+# Install build dependencies
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    gcc \
+    && rm -rf /var/lib/apt/lists/*
+
+# Copy requirements and install dependencies
+COPY requirements.txt .
+RUN pip install --user --no-cache-dir -r requirements.txt
+
+# Final stage - Worker
+FROM python:3.11-slim
+
+ARG ENV=PROD
+ENV ENV=${ENV}
+ENV LOG_LEVEL=INFO
+ENV WORKER_INTERVAL=60
+ENV MAX_RETRIES=3
+
+WORKDIR /app
+
+# Copy Python dependencies from builder
+COPY --from=builder /root/.local /root/.local
+ENV PATH=/root/.local/bin:$PATH
+
+# Copy worker service
+COPY src/worker.py .
+
+# Create log directory
+RUN mkdir -p /var/log && \
+    chown -R 1000:1000 /app /var/log
+
+# Run as non-root user
+USER 1000
+
+# No health check exposed for worker (background service)
+
+CMD ["python", "worker.py"]
